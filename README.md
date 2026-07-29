@@ -9,28 +9,34 @@ Real-time facial emotion recognition using a fine-tuned Vision Transformer (`goo
 - Single-image inference CLI
 - CUDA fp16 training tuned for 6GB GPUs (tested on RTX 3060 Laptop)
 
-## Results
+## Pretrained models (Hugging Face Hub)
 
-| Model | Dataset | Test accuracy | Best for |
+| Hub model | Dataset | Test accuracy | Best for |
 |---|---|---|---|
-| `vit-emotion-model` | FER2013 | **69.4%** | Webcam / real-world faces |
-| `vit-emotion-ckplus-model` | CK+ | **98.0%** | Clean, frontal, posed faces |
+| [`ChristopherLi/vit-fer2013-emotion`](https://huggingface.co/ChristopherLi/vit-fer2013-emotion) | FER2013 | **69.4%** | Webcam / real-world faces |
+| [`ChristopherLi/vit-ckplus-emotion`](https://huggingface.co/ChristopherLi/vit-ckplus-emotion) | CK+ | **98.0%** | Clean, frontal, posed faces |
 
 FER2013 is noisy (human agreement ~65%, published SOTA ~76%), so ~70% is a strong result. CK+ is a clean lab benchmark where >95% is realistic, but it does not transfer as well to messy webcam video.
+
+```python
+from transformers import pipeline
+
+clf = pipeline("image-classification", model="ChristopherLi/vit-fer2013-emotion")
+print(clf("face.jpg"))
+```
 
 ## Quick start (webcam)
 
 ```bash
 pip install -r requirements.txt
-python train.py              # train the FER2013 model first (~1–2h on RTX 3060)
-python webcam_app.py         # open live emotion recognition
+python webcam_app.py --model ChristopherLi/vit-fer2013-emotion
 ```
 
-Press **Q** or **ESC** to quit the webcam window.
+Press **Q** or **ESC** to quit the webcam window. No local training required — weights download from the Hub on first run.
 
 ```bash
-python webcam_app.py --model vit-emotion-ckplus-model  # use CK+ model
-python webcam_app.py --camera 1                        # select another camera
+python webcam_app.py --model ChristopherLi/vit-ckplus-emotion  # CK+ model
+python webcam_app.py --camera 1                                # another camera
 ```
 
 ## Setup
@@ -39,7 +45,7 @@ python webcam_app.py --camera 1                        # select another camera
 pip install -r requirements.txt
 ```
 
-A CUDA GPU is recommended for training and for smooth real-time inference. Models and checkpoints are gitignored (too large for GitHub); train locally or load your own weights into the folders below.
+A CUDA GPU is recommended for training and for smooth real-time inference. Local weight folders (`vit-emotion-model/`, etc.) are gitignored; use the Hub models above or train yourself.
 
 ## Datasets
 
@@ -86,11 +92,11 @@ python train_ckplus.py   # CK+, init from FER2013 model (~2 min)
 ## Inference (single image)
 
 ```bash
-python predict.py path/to/face.jpg
-python predict.py --model vit-emotion-ckplus-model path/to/face.jpg
+python predict.py --model ChristopherLi/vit-fer2013-emotion path/to/face.jpg
+python predict.py --model ChristopherLi/vit-ckplus-emotion path/to/face.jpg
 ```
 
-Prints the predicted emotion and per-class probabilities. Works best on cropped face images.
+Prints the predicted emotion and per-class probabilities. Works best on cropped face images. Local folders (`vit-emotion-model/`) also work if you trained yourself.
 
 ## Project structure
 
@@ -104,8 +110,9 @@ Prints the predicted emotion and per-class probabilities. Works best on cropped 
 | `requirements.txt` | Python dependencies |
 | `test_results.txt` | FER2013 test metrics & confusion matrix |
 | `ckplus_test_results.txt` | CK+ test metrics & confusion matrix |
-| `vit-emotion-model/` | Trained FER2013 model (local, not in git) |
-| `vit-emotion-ckplus-model/` | Trained CK+ model (local, not in git) |
+| `upload_to_hub.py` | Push local weights to the Hugging Face Hub |
+| `vit-emotion-model/` | Local FER2013 weights (gitignored; also on Hub) |
+| `vit-emotion-ckplus-model/` | Local CK+ weights (gitignored; also on Hub) |
 
 ## Webcam app details
 

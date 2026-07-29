@@ -4,9 +4,9 @@ Detects faces with OpenCV and classifies each face with the fine-tuned ViT model
 An overlay shows the detected emotion and live probability bars.
 
 Usage:
-    python webcam_app.py                                   # FER2013 model (default, best for webcam)
-    python webcam_app.py --model vit-emotion-ckplus-model  # CK+ model
-    python webcam_app.py --camera 1                        # use a different camera
+    python webcam_app.py                                              # Hub FER2013 model (default)
+    python webcam_app.py --model ChristopherLi/vit-ckplus-emotion
+    python webcam_app.py --camera 1
 
 Press Q or ESC to quit.
 """
@@ -78,7 +78,11 @@ def draw_probability_bars(frame, labels, probs, origin=(10, 10), width=190):
 
 def main():
     parser = argparse.ArgumentParser(description="Real-time webcam emotion recognition")
-    parser.add_argument("--model", default="vit-emotion-model", help="model directory")
+    parser.add_argument(
+        "--model",
+        default="ChristopherLi/vit-fer2013-emotion",
+        help="local model dir or Hugging Face Hub id",
+    )
     parser.add_argument("--camera", type=int, default=0, help="camera index")
     args = parser.parse_args()
 

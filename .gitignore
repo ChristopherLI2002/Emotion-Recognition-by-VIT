@@ -1,0 +1,12 @@
+# Trained models and checkpoints (too large for GitHub)
+vit-emotion-model/
+vit-emotion-ckplus-model/
+vit-emotion-checkpoints/
+vit-ckplus-checkpoints/
+
+# Logs
+*.log
+
+# Python
+__pycache__/
+*.pyc

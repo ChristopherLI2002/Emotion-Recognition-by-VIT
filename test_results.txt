@@ -1,0 +1,25 @@
+Test metrics: {'test_loss': 0.8624855875968933, 'test_accuracy': 0.6935064935064935, 'test_f1_macro': 0.6556348764747346, 'test_runtime': 36.9984, 'test_samples_per_second': 145.682, 'test_steps_per_second': 4.568}
+
+              precision    recall  f1-score   support
+
+       angry      0.610     0.628     0.619       744
+     disgust      0.649     0.446     0.529        83
+        fear      0.537     0.497     0.516       769
+       happy      0.894     0.892     0.893      1349
+         sad      0.577     0.585     0.581       913
+    surprise      0.780     0.762     0.771       601
+     neutral      0.658     0.706     0.681       931
+
+    accuracy                          0.694      5390
+   macro avg      0.672     0.645     0.656      5390
+weighted avg      0.693     0.694     0.693      5390
+
+
+Confusion matrix (rows=true, cols=pred), order ['angry', 'disgust', 'fear', 'happy', 'sad', 'surprise', 'neutral']:
+[[ 467   12   73   18   89   19   66]
+ [  32   37    5    1    5    2    1]
+ [  79    3  382   18  158   67   62]
+ [  21    1   21 1203   11   22   70]
+ [ 103    2  109   31  534    7  127]
+ [  14    0   75   32    6  458   16]
+ [  49    2   46   43  122   12  657]]

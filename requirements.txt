@@ -1,0 +1,9 @@
+torch==2.5.1
+transformers==4.46.3
+datasets>=3.0
+evaluate
+accelerate
+scikit-learn
+pillow
+numpy
+opencv-python

@@ -1,0 +1,26 @@
+Init model: vit-emotion-model
+Test metrics: {'test_loss': 0.18106848001480103, 'test_accuracy': 0.9797979797979798, 'test_f1_macro': 0.9650041834915786, 'test_runtime': 0.5242, 'test_samples_per_second': 188.856, 'test_steps_per_second': 7.631}
+
+              precision    recall  f1-score   support
+
+       anger      1.000     1.000     1.000        14
+    contempt      0.833     1.000     0.909         5
+     disgust      1.000     0.944     0.971        18
+        fear      0.875     1.000     0.933         7
+       happy      1.000     1.000     1.000        21
+     sadness      1.000     0.889     0.941         9
+    surprise      1.000     1.000     1.000        25
+
+    accuracy                          0.980        99
+   macro avg      0.958     0.976     0.965        99
+weighted avg      0.983     0.980     0.980        99
+
+
+Confusion matrix (rows=true, cols=pred), order ['anger', 'contempt', 'disgust', 'fear', 'happy', 'sadness', 'surprise']:
+[[14  0  0  0  0  0  0]
+ [ 0  5  0  0  0  0  0]
+ [ 0  1 17  0  0  0  0]
+ [ 0  0  0  7  0  0  0]
+ [ 0  0  0  0 21  0  0]
+ [ 0  0  0  1  0  8  0]
+ [ 0  0  0  0  0  0 25]]

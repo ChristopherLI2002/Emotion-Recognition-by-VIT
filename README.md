@@ -133,7 +133,7 @@ Prints the predicted emotion and per-class probabilities. Works best on cropped 
 
 - Face detection: OpenCV Haar cascade (all faces in the frame)
 - Classification: ViT batch-infers every detected face
-- Overlay: per-face emotion box + label; probability bars for the largest face
+- Overlay: per-face emotion box + label; stacked probability bars for every detected face
 - Faces are matched across frames (IoU) and probabilities are smoothed to reduce flicker
 
 ## License / data

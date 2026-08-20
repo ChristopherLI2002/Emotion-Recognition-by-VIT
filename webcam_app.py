@@ -167,31 +167,53 @@ def draw_face(frame, box, labels, probs):
     cv2.putText(frame, text, (x0 + 5, ty - 7), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
 
 
-def draw_probability_bars(frame, labels, probs, origin=(10, 10), width=190, title=None):
+def draw_probability_bars(frame, labels, probs, origin=(10, 10), width=190, title=None, compact=False):
     x0, y0 = origin
-    row_h = 24
-    header = 22 if title else 0
+    row_h = 18 if compact else 24
+    header = 20 if title else 0
+    font = 0.38 if compact else 0.45
+    panel_h = header + row_h * len(labels) + 12
     overlay = frame.copy()
     cv2.rectangle(
         overlay,
         (x0 - 6, y0 - 6),
-        (x0 + width + 60, y0 + header + row_h * len(labels)),
+        (x0 + width + 60, y0 + panel_h),
         (25, 25, 25),
         -1,
     )
     cv2.addWeighted(overlay, 0.55, frame, 0.45, 0, frame)
     if title:
-        cv2.putText(frame, title, (x0, y0 + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
+        cv2.putText(frame, title, (x0, y0 + 14), cv2.FONT_HERSHEY_SIMPLEX, font, (220, 220, 220), 1)
     top = int(np.argmax(probs))
     for i, (name, p) in enumerate(zip(labels, probs)):
         y = y0 + header + i * row_h
         color = EMOTION_COLORS.get(name, (200, 200, 200))
         thickness = 2 if i == top else 1
-        cv2.putText(frame, f"{name}", (x0, y + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), thickness)
+        cv2.putText(frame, f"{name}", (x0, y + 14), cv2.FONT_HERSHEY_SIMPLEX, font, (255, 255, 255), thickness)
         bar_x = x0 + 80
         cv2.rectangle(frame, (bar_x, y + 4), (bar_x + width - 80, y + 16), (70, 70, 70), 1)
         cv2.rectangle(frame, (bar_x, y + 4), (bar_x + int((width - 80) * p), y + 16), color, -1)
-        cv2.putText(frame, f"{p:.0%}", (bar_x + width - 72, y + 15), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1)
+        cv2.putText(frame, f"{p:.0%}", (bar_x + width - 72, y + 15), cv2.FONT_HERSHEY_SIMPLEX, font - 0.05, (255, 255, 255), 1)
+    return panel_h
+
+
+def draw_all_probability_bars(frame, labels, tracks):
+    """One bar panel per visible face, stacked on the left."""
+    visible = sorted([t for t in tracks if t.missed == 0], key=lambda t: t.area(), reverse=True)
+    if not visible:
+        return
+    compact = len(visible) > 1
+    y = 10
+    for i, track in enumerate(visible, start=1):
+        top_label = labels[int(np.argmax(track.probs))]
+        if len(visible) == 1:
+            title = f"Face 1: {top_label}"
+        elif i == 1:
+            title = f"Face {i}: {top_label}  ({len(visible)} faces)"
+        else:
+            title = f"Face {i}: {top_label}"
+        h = draw_probability_bars(frame, labels, track.probs, origin=(10, y), compact=compact, title=title)
+        y += h + 8
 
 
 def main():
@@ -264,15 +286,7 @@ def main():
             if track.missed == 0:
                 draw_face(frame, track.box, clf.labels, track.probs)
 
-        visible = [t for t in tracks if t.missed == 0]
-        if visible:
-            primary = max(visible, key=lambda t: t.area())
-            draw_probability_bars(
-                frame,
-                clf.labels,
-                primary.probs,
-                title=f"Largest face  ({len(visible)} face{'s' if len(visible) != 1 else ''})",
-            )
+        draw_all_probability_bars(frame, clf.labels, tracks)
 
         now = time.time()
         fps = 0.9 * fps + 0.1 * (1.0 / max(now - t_prev, 1e-6))

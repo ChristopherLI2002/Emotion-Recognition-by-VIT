@@ -5,7 +5,7 @@ Real-time facial emotion recognition using a fine-tuned Vision Transformer (`goo
 ## Features
 
 - Fine-tunes ViT on FER2013 (in-the-wild faces) and optionally CK+ (lab faces)
-- Real-time webcam app with face detection, emotion overlay, and probability bars
+- Real-time webcam app with **multi-face** detection, per-face emotion labels, and probability bars
 - Single-image inference CLI
 - CUDA fp16 training tuned for 6GB GPUs (tested on RTX 3060 Laptop)
 
@@ -21,7 +21,7 @@ FER2013 is noisy (human agreement ~65%, published SOTA ~76%), so ~70% is a stron
 ```python
 from transformers import pipeline
 
-clf = pipeline("image-classification", model="ChristopherLi/vit-fer2013-emotion")
+clf = pipeline("image-classification", model="ChristopherLi/vit-ckplus-emotion")
 print(clf("face.jpg"))
 ```
 
@@ -29,15 +29,30 @@ print(clf("face.jpg"))
 
 ```bash
 pip install -r requirements.txt
-python webcam_app.py --model ChristopherLi/vit-fer2013-emotion
+python webcam_app.py   # default: ChristopherLi/vit-ckplus-emotion
 ```
 
-Press **Q** or **ESC** to quit the webcam window. No local training required — weights download from the Hub on first run.
+Press **Q** or **ESC**, or close the window, to quit. No local training required — weights download from the Hub on first run.
 
 ```bash
-python webcam_app.py --model ChristopherLi/vit-ckplus-emotion  # CK+ model
-python webcam_app.py --camera 1                                # another camera
+python webcam_app.py --model ChristopherLi/vit-fer2013-emotion  # FER2013 (in-the-wild)
+python webcam_app.py --camera 1                                 # another camera
 ```
+
+## Windows `.exe`
+
+A packaged webcam app is in `dist/EmotionRecognition/`:
+
+1. Open `dist/EmotionRecognition/EmotionRecognition.exe` (keep the whole folder; `_internal` and `vit-emotion-ckplus-model` must stay next to the `.exe`).
+2. Or double-click `Run Emotion Recognition.bat` in the project root.
+
+Rebuild after code changes:
+
+```bash
+python build_exe.py
+```
+
+The first launch can take a while while PyTorch loads. Press **Q** or **ESC**, or close the window, to quit. Allow camera access if Windows asks.
 
 ## Setup
 
@@ -92,8 +107,8 @@ python train_ckplus.py   # CK+, init from FER2013 model (~2 min)
 ## Inference (single image)
 
 ```bash
+python predict.py path/to/face.jpg   # default: ChristopherLi/vit-ckplus-emotion
 python predict.py --model ChristopherLi/vit-fer2013-emotion path/to/face.jpg
-python predict.py --model ChristopherLi/vit-ckplus-emotion path/to/face.jpg
 ```
 
 Prints the predicted emotion and per-class probabilities. Works best on cropped face images. Local folders (`vit-emotion-model/`) also work if you trained yourself.
@@ -116,10 +131,10 @@ Prints the predicted emotion and per-class probabilities. Works best on cropped 
 
 ## Webcam app details
 
-- Face detection: OpenCV Haar cascade
-- Classification: ViT on GPU with the same grayscale preprocessing used in training
-- Overlay: emotion label, confidence, per-class probability bars, FPS
-- Predictions are exponentially smoothed to reduce label flicker
+- Face detection: OpenCV Haar cascade (all faces in the frame)
+- Classification: ViT batch-infers every detected face
+- Overlay: per-face emotion box + label; probability bars for the largest face
+- Faces are matched across frames (IoU) and probabilities are smoothed to reduce flicker
 
 ## License / data
 

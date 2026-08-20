@@ -4,13 +4,16 @@ Detects faces with OpenCV and classifies each face with the fine-tuned ViT model
 An overlay shows the detected emotion and live probability bars.
 
 Usage:
-    python webcam_app.py                                              # Hub FER2013 model (default)
-    python webcam_app.py --model ChristopherLi/vit-ckplus-emotion
+    python webcam_app.py
+    python webcam_app.py --model ChristopherLi/vit-fer2013-emotion
     python webcam_app.py --camera 1
+    EmotionRecognition.exe
 
-Press Q or ESC to quit.
+Press Q or ESC to quit, or close the window.
 """
 import argparse
+import os
+import sys
 import time
 
 import cv2
@@ -29,6 +32,95 @@ EMOTION_COLORS = {
     "contempt": (120, 120, 60),
 }
 SMOOTHING = 0.7  # EMA weight on previous probabilities, reduces label flicker
+TRACK_IOU = 0.3
+TRACK_MAX_MISSED = 8
+HUB_DEFAULT = "ChristopherLi/vit-ckplus-emotion"
+WINDOW_TITLE = "Emotion Recognition (ViT)"
+
+
+def app_base_dir():
+    """Folder that holds the .exe (frozen) or this script (dev)."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def resource_dir():
+    """PyInstaller unpack dir, or project root in development."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return sys._MEIPASS
+    return app_base_dir()
+
+
+def default_model_path():
+    """Prefer a local bundled model so the .exe works offline."""
+    candidates = [
+        os.path.join(app_base_dir(), "vit-emotion-ckplus-model"),
+        os.path.join(resource_dir(), "vit-emotion-ckplus-model"),
+        "vit-emotion-ckplus-model",
+    ]
+    for path in candidates:
+        if os.path.isfile(os.path.join(path, "config.json")):
+            return path
+    return HUB_DEFAULT
+
+
+def haar_cascade_path():
+    name = "haarcascade_frontalface_default.xml"
+    bundled = os.path.join(resource_dir(), name)
+    if os.path.isfile(bundled):
+        return bundled
+    return os.path.join(cv2.data.haarcascades, name)
+
+
+def expand_box(x, y, w, h, frame_shape, pad_frac=0.1):
+    pad = int(pad_frac * w)
+    x0, y0 = max(0, x - pad), max(0, y - pad)
+    x1, y1 = min(frame_shape[1], x + w + pad), min(frame_shape[0], y + h + pad)
+    return x0, y0, x1, y1
+
+
+def box_iou(a, b):
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    ix0, iy0 = max(ax0, bx0), max(ay0, by0)
+    ix1, iy1 = min(ax1, bx1), min(ay1, by1)
+    inter = max(0, ix1 - ix0) * max(0, iy1 - iy0)
+    area_a = max(0, ax1 - ax0) * max(0, ay1 - ay0)
+    area_b = max(0, bx1 - bx0) * max(0, by1 - by0)
+    union = area_a + area_b - inter
+    return inter / union if union else 0.0
+
+
+class FaceTrack:
+    def __init__(self, box, probs):
+        self.box = box
+        self.probs = probs
+        self.missed = 0
+
+    def area(self):
+        x0, y0, x1, y1 = self.box
+        return max(0, x1 - x0) * max(0, y1 - y0)
+
+
+def match_tracks(tracks, detections):
+    """Greedy IoU matching so each face keeps a stable smoothed probability."""
+    unused_tracks = set(range(len(tracks)))
+    unused_dets = set(range(len(detections)))
+    pairs = []
+    for ti, track in enumerate(tracks):
+        for di, (box, _) in enumerate(detections):
+            pairs.append((box_iou(track.box, box), ti, di))
+    pairs.sort(reverse=True)
+    matches = []
+    for iou, ti, di in pairs:
+        if iou < TRACK_IOU:
+            break
+        if ti in unused_tracks and di in unused_dets:
+            matches.append((ti, di))
+            unused_tracks.remove(ti)
+            unused_dets.remove(di)
+    return matches, unused_tracks, unused_dets
 
 
 class EmotionClassifier:
@@ -43,30 +135,56 @@ class EmotionClassifier:
         self.std = np.array(processor.image_std, dtype=np.float32).reshape(3, 1, 1)
         self.size = processor.size["height"]
 
-    @torch.no_grad()
-    def predict(self, face_bgr):
-        # Match training preprocessing: grayscale -> resize -> replicate to 3 channels -> normalize
+    def _to_tensor(self, face_bgr):
         gray = cv2.cvtColor(face_bgr, cv2.COLOR_BGR2GRAY)
         gray = cv2.resize(gray, (self.size, self.size), interpolation=cv2.INTER_LINEAR)
         arr = gray.astype(np.float32) / 255.0
         arr = np.stack([arr] * 3, axis=0)
         arr = (arr - self.mean) / self.std
-        tensor = torch.from_numpy(arr).unsqueeze(0).to(self.device)
+        return torch.from_numpy(arr)
+
+    @torch.no_grad()
+    def predict_many(self, faces_bgr):
+        if not faces_bgr:
+            return np.zeros((0, len(self.labels)), dtype=np.float32)
+        batch = torch.stack([self._to_tensor(face) for face in faces_bgr]).to(self.device)
         if self.device == "cuda":
-            tensor = tensor.half()
-        logits = self.model(pixel_values=tensor).logits
-        return torch.softmax(logits.float(), dim=-1)[0].cpu().numpy()
+            batch = batch.half()
+        logits = self.model(pixel_values=batch).logits
+        return torch.softmax(logits.float(), dim=-1).cpu().numpy()
 
 
-def draw_probability_bars(frame, labels, probs, origin=(10, 10), width=190):
+def draw_face(frame, box, labels, probs):
+    x0, y0, x1, y1 = box
+    top = int(np.argmax(probs))
+    label = labels[top]
+    color = EMOTION_COLORS.get(label, (0, 255, 0))
+    cv2.rectangle(frame, (x0, y0), (x1, y1), color, 2)
+    text = f"{label} {probs[top]:.0%}"
+    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
+    ty = max(th + 12, y0)
+    cv2.rectangle(frame, (x0, ty - th - 12), (x0 + tw + 10, ty), color, -1)
+    cv2.putText(frame, text, (x0 + 5, ty - 7), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
+
+
+def draw_probability_bars(frame, labels, probs, origin=(10, 10), width=190, title=None):
     x0, y0 = origin
     row_h = 24
+    header = 22 if title else 0
     overlay = frame.copy()
-    cv2.rectangle(overlay, (x0 - 6, y0 - 6), (x0 + width + 60, y0 + row_h * len(labels)), (25, 25, 25), -1)
+    cv2.rectangle(
+        overlay,
+        (x0 - 6, y0 - 6),
+        (x0 + width + 60, y0 + header + row_h * len(labels)),
+        (25, 25, 25),
+        -1,
+    )
     cv2.addWeighted(overlay, 0.55, frame, 0.45, 0, frame)
+    if title:
+        cv2.putText(frame, title, (x0, y0 + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
     top = int(np.argmax(probs))
     for i, (name, p) in enumerate(zip(labels, probs)):
-        y = y0 + i * row_h
+        y = y0 + header + i * row_h
         color = EMOTION_COLORS.get(name, (200, 200, 200))
         thickness = 2 if i == top else 1
         cv2.putText(frame, f"{name}", (x0, y + 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), thickness)
@@ -80,7 +198,7 @@ def main():
     parser = argparse.ArgumentParser(description="Real-time webcam emotion recognition")
     parser.add_argument(
         "--model",
-        default="ChristopherLi/vit-fer2013-emotion",
+        default=default_model_path(),
         help="local model dir or Hugging Face Hub id",
     )
     parser.add_argument("--camera", type=int, default=0, help="camera index")
@@ -90,7 +208,10 @@ def main():
     clf = EmotionClassifier(args.model)
     print(f"Running on {clf.device}. Classes: {clf.labels}")
 
-    detector = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    cascade = haar_cascade_path()
+    detector = cv2.CascadeClassifier(cascade)
+    if detector.empty():
+        raise SystemExit(f"Failed to load face detector from: {cascade}")
 
     cap = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
@@ -98,41 +219,60 @@ def main():
     if not cap.isOpened():
         raise SystemExit(f"Could not open camera {args.camera}. Try --camera 1 (or check camera permissions).")
 
-    smoothed = None
+    tracks = []
     fps, t_prev = 0.0, time.time()
-    print("Webcam running. Press Q or ESC to quit.")
+    cv2.namedWindow(WINDOW_TITLE, cv2.WINDOW_NORMAL)
+    print("Webcam running. Press Q or ESC, or close the window, to quit.")
 
     while True:
         ok, frame = cap.read()
         if not ok:
             print("Failed to read frame from camera.")
             break
-        frame = cv2.flip(frame, 1)  # mirror for natural interaction
+        frame = cv2.flip(frame, 1)
 
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=6, minSize=(90, 90))
+        faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=6, minSize=(60, 60))
 
-        if len(faces) > 0:
-            # Classify the largest face
-            x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
-            # Expand the box slightly, FER training crops include the full face
-            pad = int(0.1 * w)
-            x0, y0 = max(0, x - pad), max(0, y - pad)
-            x1, y1 = min(frame.shape[1], x + w + pad), min(frame.shape[0], y + h + pad)
-            probs = clf.predict(frame[y0:y1, x0:x1])
-            smoothed = probs if smoothed is None else SMOOTHING * smoothed + (1 - SMOOTHING) * probs
+        crops, boxes = [], []
+        for x, y, w, h in faces:
+            x0, y0, x1, y1 = expand_box(x, y, w, h, frame.shape)
+            if x1 - x0 < 20 or y1 - y0 < 20:
+                continue
+            boxes.append((x0, y0, x1, y1))
+            crops.append(frame[y0:y1, x0:x1])
 
-            top = int(np.argmax(smoothed))
-            label = clf.labels[top]
-            color = EMOTION_COLORS.get(label, (0, 255, 0))
-            cv2.rectangle(frame, (x0, y0), (x1, y1), color, 2)
-            text = f"{label} {smoothed[top]:.0%}"
-            (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)
-            cv2.rectangle(frame, (x0, y0 - th - 12), (x0 + tw + 10, y0), color, -1)
-            cv2.putText(frame, text, (x0 + 5, y0 - 7), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 2)
+        detections = []
+        if crops:
+            all_probs = clf.predict_many(crops)
+            detections = list(zip(boxes, all_probs))
 
-        if smoothed is not None:
-            draw_probability_bars(frame, clf.labels, smoothed)
+        matches, unused_tracks, unused_dets = match_tracks(tracks, detections)
+        for ti, di in matches:
+            box, probs = detections[di]
+            tracks[ti].box = box
+            tracks[ti].probs = SMOOTHING * tracks[ti].probs + (1 - SMOOTHING) * probs
+            tracks[ti].missed = 0
+        for ti in unused_tracks:
+            tracks[ti].missed += 1
+        tracks = [t for t in tracks if t.missed <= TRACK_MAX_MISSED]
+        for di in unused_dets:
+            box, probs = detections[di]
+            tracks.append(FaceTrack(box, probs))
+
+        for track in tracks:
+            if track.missed == 0:
+                draw_face(frame, track.box, clf.labels, track.probs)
+
+        visible = [t for t in tracks if t.missed == 0]
+        if visible:
+            primary = max(visible, key=lambda t: t.area())
+            draw_probability_bars(
+                frame,
+                clf.labels,
+                primary.probs,
+                title=f"Largest face  ({len(visible)} face{'s' if len(visible) != 1 else ''})",
+            )
 
         now = time.time()
         fps = 0.9 * fps + 0.1 * (1.0 / max(now - t_prev, 1e-6))
@@ -140,9 +280,10 @@ def main():
         cv2.putText(frame, f"{fps:.0f} FPS", (frame.shape[1] - 110, 30),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
 
-        cv2.imshow("Emotion Recognition (ViT) - press Q to quit", frame)
+        cv2.imshow(WINDOW_TITLE, frame)
         key = cv2.waitKey(1) & 0xFF
-        if key in (ord("q"), ord("Q"), 27):
+        closed = cv2.getWindowProperty(WINDOW_TITLE, cv2.WND_PROP_VISIBLE) < 1
+        if closed or key in (ord("q"), ord("Q"), 27):
             break
 
     cap.release()
@@ -150,4 +291,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        print(f"\nError: {exc}")
+        if getattr(sys, "frozen", False):
+            input("\nPress Enter to close...")
+        raise SystemExit(1) from exc

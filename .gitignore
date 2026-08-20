@@ -10,3 +10,8 @@ vit-ckplus-checkpoints/
 # Python
 __pycache__/
 *.pyc
+
+# PyInstaller
+build/
+dist/
+*.spec

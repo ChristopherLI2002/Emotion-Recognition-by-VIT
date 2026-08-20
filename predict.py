@@ -2,11 +2,11 @@
 
 Usage:
     python predict.py path/to/image.jpg [more_images...]
-    python predict.py --model ChristopherLi/vit-ckplus-emotion path/to/image.jpg
+    python predict.py --model ChristopherLi/vit-fer2013-emotion path/to/image.jpg
 
 Models (Hub or local folder):
-    ChristopherLi/vit-fer2013-emotion  (default) FER2013, best for webcam / in-the-wild
-    ChristopherLi/vit-ckplus-emotion   CK+, high accuracy on clean frontal faces
+    ChristopherLi/vit-ckplus-emotion   (default) CK+, high accuracy on clean frontal faces
+    ChristopherLi/vit-fer2013-emotion  FER2013, better for webcam / in-the-wild
 """
 import sys
 
@@ -14,7 +14,7 @@ import torch
 from PIL import Image
 from transformers import ViTForImageClassification, ViTImageProcessor
 
-DEFAULT_MODEL_DIR = "ChristopherLi/vit-fer2013-emotion"
+DEFAULT_MODEL_DIR = "ChristopherLi/vit-ckplus-emotion"
 
 
 def main(image_paths, model_dir):
